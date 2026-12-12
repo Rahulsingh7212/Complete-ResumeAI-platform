@@ -2,6 +2,7 @@
 
 "use client";
 
+import axios from "axios";
 import { useState } from "react";
 import { registerUser } from "@/api/auth";
 import { useRouter } from "next/navigation";
@@ -20,33 +21,17 @@ export default function RegisterPage() {
     setLoading(true);
 
     try {
-  await registerUser(form);
-  toast.success("Account created successfully! Welcome aboard.");
-  router.push("/dashboard");
-} catch (err: unknown) {
-  let msg = "Registration failed";
-
-  if (
-    typeof err === "object" &&
-    err !== null &&
-    "response" in err
-  ) {
-    const errorObj = err as {
-      response?: {
-        data?: {
-          detail?: string;
-        };
-      };
-    };
-
-    msg = errorObj.response?.data?.detail || msg;
-  }
-
-  setError(msg);
-  toast.error(msg);
-} finally {
-  setLoading(false);
-}
+      await registerUser(form);
+      toast.success("Account created successfully! Welcome aboard.");
+      router.push("/dashboard");
+    } catch (error) {
+      const detail = axios.isAxiosError(error) ? error.response?.data?.detail : undefined;
+      const message = typeof detail === "string" ? detail : "Registration failed. Please check your details.";
+      setError(message);
+      toast.error(message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

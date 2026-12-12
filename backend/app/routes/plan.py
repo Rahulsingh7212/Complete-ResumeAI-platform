@@ -41,9 +41,6 @@ def upgrade_to_pro(
         )
 
     current_user.plan = "pro"
-    current_user.ai_calls_count = 0
-    from datetime import datetime, timezone
-    current_user.ai_calls_reset_at = datetime.now(timezone.utc)
     db.commit()
 
     return PlanUpgradeResponse(
@@ -59,9 +56,6 @@ def downgrade_to_free(
 ):
     """Downgrade user to Free tier."""
     current_user.plan = "free"
-    current_user.ai_calls_count = 0
-    from datetime import datetime, timezone
-    current_user.ai_calls_reset_at = datetime.now(timezone.utc)
     db.commit()
 
     config = TIER_CONFIG["free"]

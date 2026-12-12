@@ -2,6 +2,7 @@
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from app.config.settings import settings
 from app.config.database import engine, Base
 from app.routes import auth as auth_routes
 from app.models import User   # 👈 THIS (important)
@@ -21,10 +22,7 @@ app = FastAPI(
 # CORS — allow your frontend
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "https://complete-resume-ai-platform-p8kt-3ibsr9itj.vercel.app",  # add later
-    ],
+    allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

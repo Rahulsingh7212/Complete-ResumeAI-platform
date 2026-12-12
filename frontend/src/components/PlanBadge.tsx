@@ -135,8 +135,8 @@ export default function PlanBadge({ plan, onPlanChange }: PlanBadgeProps) {
                   <li>✓ 3 analyses / month</li>
                   <li>✓ Score + sections</li>
                   <li>✓ PDF export</li>
-                  <li className="text-gray-600">✗ JD matching</li>
-                  <li className="text-gray-600">✗ Keyword gap</li>
+                  <li>✓ JD matching</li>
+                  <li>✓ Keyword gap</li>
                 </ul>
               </div>
 

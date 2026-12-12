@@ -70,7 +70,7 @@ export default function KeywordGapChart({ analysisId }: KeywordGapChartProps) {
   ];
 
   const total = keywordData.matched.length + keywordData.missing.length;
-  const matchPct = keywordData.match_percentage || Math.round((keywordData.matched.length / total) * 100);
+  const matchPct = keywordData.match_percentage ?? Math.round((keywordData.matched.length / total) * 100);
 
   return (
     <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">

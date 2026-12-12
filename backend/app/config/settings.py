@@ -1,10 +1,13 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite:///./resume_analyzer.db"
     
-    SECRET_KEY: str = "mysecretkey"
+    SECRET_KEY: str = Field(min_length=32)
+    GOOGLE_CLIENT_ID: str = ""
+    CORS_ORIGINS: list[str] = ["http://localhost:3000", "https://complete-resume-ai-platform-p8kt-3ibsr9itj.vercel.app"]
     ALGORITHM: str = "HS256"
 
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
@@ -21,8 +24,8 @@ class Settings(BaseSettings):
     CLOUDINARY_FOLDER: str = "resume_ai"
 
 
-    # OpenAI
-    GEMINI_API_KEY: str                    # CHANGED
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_API_KEY: str
     AI_DAILY_LIMIT: int = 10
 
 

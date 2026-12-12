@@ -2,7 +2,7 @@
 
 "use client";
 import { ResumeDetailSkeleton } from "@/components/Skeleton";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { getResumeById } from "@/api/resume";
 import { getAnalysisDetail } from "@/api/analysis";
@@ -25,24 +25,38 @@ export default function ResumeDetailPage() {
     const id = params.id as string;
     if (!id) return;
 
+    let active = true;
+    setError("");
+    setLoading(true);
     getResumeById(id)
       .then((data) => {
+        if (!active) return;
         setResume(data);
         if (data.pages.length > 0) setActivePage(0);
       })
-      .catch(() => setError("Resume not found"))
-      .finally(() => setLoading(false));
+      .catch(() => { if (active) setError("Could not load this resume"); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [params.id]);
 
-  // Load analysis from query param if present
+  const analysisId = searchParams.get("analysis");
   useEffect(() => {
-    const analysisId = searchParams.get("analysis");
+    let active = true;
+    setSelectedAnalysis(null);
     if (analysisId) {
-      getAnalysisDetail(analysisId)
-        .then(setSelectedAnalysis)
-        .catch(() => { });
+      getAnalysisDetail(analysisId).then((detail) => {
+        if (active && detail.resume_id === params.id) setSelectedAnalysis(detail);
+      }).catch(() => {});
     }
-  }, [searchParams]);
+    return () => { active = false; };
+  }, [analysisId, params.id]);
+
+  const selectAnalysis = useCallback((id: string | null) => {
+    const url = new URL(location.href);
+    if (id) url.searchParams.set("analysis", id);
+    else url.searchParams.delete("analysis");
+    window.history.replaceState(null, "", url);
+  }, []);
 
   if (loading) {
     return <ResumeDetailSkeleton />;
@@ -155,7 +169,7 @@ export default function ResumeDetailPage() {
 
         {/* Right: AI Analysis Panel */}
         <div>
-          <AnalysisPanel resumeId={resume.id} />
+          <AnalysisPanel key={resume.id} resumeId={resume.id} selectedPast={selectedAnalysis} onSelect={selectAnalysis} />
 
           {/* Keyword Gap Chart (shown when an analysis is selected) */}
           {selectedAnalysis && selectedAnalysis.job_description && (

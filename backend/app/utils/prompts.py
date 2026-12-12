@@ -52,9 +52,9 @@ JD_SECTION_TEMPLATE = """JOB DESCRIPTION:
 ---
 
 IMPORTANT: Since a job description was provided, evaluate how well this resume matches it. Add a "### KEYWORD MATCH" section after "### WEAKNESSES" that analyzes:
-- Which JD keywords appear in the resume
-- Which JD keywords are missing
-- Overall match percentage (estimate)
+- Matched keywords: comma-separated JD keywords present in the resume
+- Missing keywords: comma-separated JD keywords missing from the resume
+- Match percentage: an integer followed by %
 - Specific recommendations to better align with this role"""
 
 

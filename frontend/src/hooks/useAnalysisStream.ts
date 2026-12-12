@@ -1,10 +1,9 @@
 // src/hooks/useAnalysisStream.ts
 
-import { useState, useCallback, useRef } from "react";
-import Cookies from "js-cookie";
+import { useState, useCallback, useEffect, useRef } from "react";
+import api from "@/lib/axios";
+import axios from "axios";
 import { SSEEvent } from "@/types";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 interface UseAnalysisStreamReturn {
   isAnalyzing: boolean;
@@ -30,7 +29,11 @@ export function useAnalysisStream(): UseAnalysisStreamReturn {
   const [isComplete, setIsComplete] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
+  useEffect(() => () => abortRef.current?.abort(), []);
+
   const reset = useCallback(() => {
+    abortRef.current?.abort();
+    setIsAnalyzing(false);
     setStreamedText("");
     setScore(null);
     setSections({});
@@ -41,7 +44,7 @@ export function useAnalysisStream(): UseAnalysisStreamReturn {
   }, []);
 
   const analyze = useCallback(async (resumeId: string, jobDescription?: string) => {
-    // Reset state
+    abortRef.current?.abort();
     setIsAnalyzing(true);
     setStreamedText("");
     setScore(null);
@@ -55,25 +58,13 @@ export function useAnalysisStream(): UseAnalysisStreamReturn {
     abortRef.current = abortController;
 
     try {
-      const token = Cookies.get("access_token");
-      console.log("TOKEN:", token);
-
-      const response = await fetch(`${API_URL}/analysis/analyze/${resumeId}`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ job_description: jobDescription || null }),
-        signal: abortController.signal,
-      });
-
-      if (!response.ok) {
-        const errData = await response.json();
-        throw new Error(errData.detail || "Analysis failed");
-      }
-
-      const reader = response.body!.getReader();
+      const response = await api.post<ReadableStream<Uint8Array>>(
+        `/analysis/analyze/${resumeId}`,
+        { job_description: jobDescription || null },
+        { adapter: "fetch", responseType: "stream", signal: abortController.signal },
+      );
+      const reader = response.data.getReader();
+      let receivedResult = false;
       const decoder = new TextDecoder();
       let buffer = "";
 
@@ -110,9 +101,11 @@ export function useAnalysisStream(): UseAnalysisStreamReturn {
                 if (event.sections) setSections(event.sections);
                 if (event.analysis_id) setAnalysisId(event.analysis_id);
                 if (event.remaining !== undefined) setRemaining(event.remaining);
+                receivedResult = true;
                 setIsComplete(true);
                 break;
               case "error":
+                receivedResult = true;
                 setError(event.message || "Analysis failed");
                 break;
             }
@@ -121,16 +114,18 @@ export function useAnalysisStream(): UseAnalysisStreamReturn {
           }
         }
       }
+      if (!receivedResult) throw new Error("The analysis stream ended early. Please try again.");
     } catch (err: unknown) {
-  if (err instanceof Error) {
-    if (err.name === "AbortError") return;
-    setError(err.message || "Analysis failed. Please try again.");
-  } else {
-    setError("Analysis failed. Please try again.");
-  }
-} finally {
-  setIsAnalyzing(false);
-}
+      if (abortController.signal.aborted) return;
+      let message = err instanceof Error ? err.message : "Analysis failed. Please try again.";
+      if (axios.isAxiosError(err) && err.response?.data instanceof ReadableStream) {
+        const body = await new Response(err.response.data).json().catch(() => null);
+        if (typeof body?.detail === "string") message = body.detail;
+      }
+      if (!abortController.signal.aborted) setError(message);
+    } finally {
+      if (abortRef.current === abortController) setIsAnalyzing(false);
+    }
   }, []);
 
   return {

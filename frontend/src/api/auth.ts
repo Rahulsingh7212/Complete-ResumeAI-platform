@@ -1,36 +1,29 @@
-// src/api/auth.ts
-
-import api from "@/lib/axios";
-import { AuthResponse, LoginPayload, RegisterPayload } from "@/types";
-import Cookies from "js-cookie";
+import api, { clearSession, saveSession } from "@/lib/axios";
+import { signOut } from "next-auth/react";
+import type { AuthResponse, LoginPayload, RegisterPayload } from "@/types";
 
 export async function registerUser(payload: RegisterPayload): Promise<AuthResponse> {
-  const response = await api.post<AuthResponse>("/auth/register", payload);
-  const { access_token, refresh_token } = response.data;
-
-  Cookies.set("access_token", access_token, { secure: true, sameSite: "strict" });
-  Cookies.set("refresh_token", refresh_token, { secure: true, sameSite: "strict" });
-
-  return response.data;
+  const { data } = await api.post<AuthResponse>("/auth/register", payload);
+  saveSession(data);
+  return data;
 }
 
 export async function loginUser(payload: LoginPayload): Promise<AuthResponse> {
-  const response = await api.post<AuthResponse>("/auth/login", payload);
-  const { access_token, refresh_token } = response.data;
-
-  Cookies.set("access_token", access_token, { secure: true, sameSite: "strict" });
-  Cookies.set("refresh_token", refresh_token, { secure: true, sameSite: "strict" });
-
-  return response.data;
+  const { data } = await api.post<AuthResponse>("/auth/login", payload);
+  saveSession(data);
+  return data;
 }
 
 export async function logoutUser(): Promise<void> {
   try {
     await api.post("/auth/logout");
   } finally {
-    Cookies.remove("access_token");
-    Cookies.remove("refresh_token");
-    window.location.href = "/login";
+    clearSession();
+    try {
+      await signOut({ redirect: false });
+    } finally {
+      location.assign("/login");
+    }
   }
 }
 

@@ -13,14 +13,11 @@ import ResumeList from "@/components/ResumeList";
 import TextPreview from "@/components/TextPreview";
 import PlanBadge from "@/components/PlanBadge";
 import Link from "next/link";
-import { useSession } from "next-auth/react";
-import Cookies from "js-cookie";
 
 export default function DashboardPage() {
-  const { data: session } = useSession();
-  const accessToken = (session?.user as { accessToken?: string } | undefined)?.accessToken;
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [lastUpload, setLastUpload] = useState<ResumeUploadResponse | null>(null);
   const [resumeCount, setResumeCount] = useState(0);
   const [plan, setPlan] = useState<PlanInfo | null>(null);
@@ -32,28 +29,10 @@ export default function DashboardPage() {
   };
 
   useEffect(() => {
-    if (accessToken) {
-  const token = Cookies.get("access_token");
-
-  if (!token) {
-    Cookies.set(
-      "access_token",
-      accessToken,
-      {
-        secure: true,
-        sameSite: "strict",
-      }
-    );
-
-    window.location.reload();
-  }
-}
-  }, [session, accessToken]);
-
-  useEffect(() => {
+    setLoadError(false);
     getMe()
       .then((data) => setUser(data))
-      .catch(() => { window.location.href = "/login"; })
+      .catch(() => setLoadError(true))
       .finally(() => setLoading(false));
 
     refreshData();
@@ -71,6 +50,12 @@ export default function DashboardPage() {
 
   if (loading) {
     return <DashboardSkeleton />;
+  }
+
+  if (loadError) {
+    return <div className="text-center py-12">Could not load your dashboard.{" "}
+      <button className="text-blue-400" onClick={() => setRefreshKey((value) => value + 1)}>Retry</button>
+    </div>;
   }
 
   return (
@@ -144,7 +129,7 @@ export default function DashboardPage() {
       {lastUpload && <TextPreview resume={lastUpload} />}
 
       <div className="mt-10">
-        <ResumeList key={refreshKey} />
+        <ResumeList key={refreshKey} onDelete={() => setResumeCount((count) => Math.max(0, count - 1))} />
       </div>
     </div>
   );

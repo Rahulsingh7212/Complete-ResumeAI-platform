@@ -2,6 +2,7 @@
 
 "use client";
 
+import { usePathname } from "next/navigation";
 import Link from "next/link";
 import Cookies from "js-cookie";
 import { useState, useEffect } from "react";
@@ -11,6 +12,7 @@ import { jwtDecode } from "jwt-decode";
 import { PlanInfo } from "@/types";
 
 export default function Navbar() {
+  const pathname = usePathname();
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [userName, setUserName] = useState("");
   const [plan, setPlan] = useState<PlanInfo | null>(null);
@@ -18,8 +20,8 @@ export default function Navbar() {
 
   useEffect(() => {
     const token = Cookies.get("access_token");
+    setIsLoggedIn(Boolean(token));
     if (token) {
-      setIsLoggedIn(true);
       try {
         const decoded = jwtDecode<{ email?: string }>(token);
         setUserName(decoded.email || "User");
@@ -28,7 +30,7 @@ export default function Navbar() {
       }
       getPlan().then(setPlan).catch(() => {});
     }
-  }, []);
+  }, [pathname]);
 
   const handleLogout = async () => {
     setMobileOpen(false);

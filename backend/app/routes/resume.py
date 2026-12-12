@@ -28,7 +28,7 @@ ALLOWED_TYPES = ["application/pdf"]
 # ---------- UPLOAD RESUME ----------
 
 @router.post("/upload", response_model=ResumeUploadResponse, status_code=status.HTTP_201_CREATED)
-async def upload_resume(
+def upload_resume(
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
 ):
@@ -40,7 +40,7 @@ async def upload_resume(
         )
 
     # Read file bytes
-    file_bytes = await file.read()
+    file_bytes = file.file.read(MAX_FILE_SIZE + 1)
 
     # Validate file size
     if len(file_bytes) > MAX_FILE_SIZE:
@@ -68,7 +68,6 @@ async def upload_resume(
     try:
         upload_result = upload_pdf(
             file_bytes=file_bytes,
-            filename=file.filename or "resume.pdf",
             user_id=str(current_user.id),
         )
     except Exception as e:
@@ -88,6 +87,7 @@ async def upload_resume(
         "user_email": current_user.email,
         "filename": file.filename or "resume.pdf",
         "file_url": upload_result["url"],
+        "cloudinary_type": "authenticated",
         "cloudinary_public_id": upload_result["public_id"],
         "file_size_bytes": len(file_bytes),
         "page_count": parsed["page_count"],
@@ -195,10 +195,14 @@ def delete_resume(
         )
 
     # Delete from Cloudinary
-    if doc.get("cloudinary_public_id"):
-        delete_pdf(doc["cloudinary_public_id"])
+    public_id = doc.get("cloudinary_public_id")
+    if public_id:
+        # Older uploads with the same filename may reference the same asset.
+        shared = resumes_collection.find_one({"cloudinary_public_id": public_id, "_id": {"$ne": resume_id}}, {"_id": 1})
+        if not shared and not delete_pdf(public_id, doc.get("cloudinary_type", "upload")):
+            raise HTTPException(503, "File storage is unavailable. Please retry deletion.")
 
     # Delete from MongoDB
-    resumes_collection.delete_one({"_id": resume_id})
+    resumes_collection.delete_one({"_id": resume_id, "user_id": str(current_user.id)})
 
     return ResumeDeleteResponse(message="Resume deleted successfully")

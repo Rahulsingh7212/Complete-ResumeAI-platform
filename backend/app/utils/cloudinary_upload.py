@@ -1,6 +1,8 @@
 # app/utils/cloudinary_upload.py
 
 import io
+from uuid import uuid4
+from cloudinary.utils import cloudinary_url
 import cloudinary
 import cloudinary.uploader
 import cloudinary.api
@@ -14,7 +16,7 @@ cloudinary.config(
     secure=True,
 )
 
-def upload_pdf(file_bytes: bytes, filename: str, user_id: str) -> dict:
+def upload_pdf(file_bytes: bytes, user_id: str) -> dict:
     """
     Upload a PDF file to Cloudinary.
     Returns upload result with URL and public_id.
@@ -23,14 +25,15 @@ def upload_pdf(file_bytes: bytes, filename: str, user_id: str) -> dict:
         io.BytesIO(file_bytes),
         resource_type="raw",             # Use "raw" for PDFs
         folder=f"{settings.CLOUDINARY_FOLDER}/{user_id}",
-        public_id=f"{filename.split('.')[0]}_{user_id[:8]}",
+        public_id=f"{uuid4().hex}.pdf",
+        type="authenticated",
+        overwrite=False,
         tags=["resume", user_id],
-        use_filename=True,
-        unique_filename=True,
     )
 
     return {
-        "url": result.get("secure_url"),
+        "url": cloudinary_url(result["public_id"], resource_type="raw", type="authenticated",
+                              secure=True, sign_url=True)[0],
         "public_id": result.get("public_id"),
         "bytes": result.get("bytes"),
         "format": result.get("format"),
@@ -38,10 +41,10 @@ def upload_pdf(file_bytes: bytes, filename: str, user_id: str) -> dict:
     }
 
 
-def delete_pdf(public_id: str) -> bool:
+def delete_pdf(public_id: str, delivery_type: str = "upload") -> bool:
     """Delete a PDF from Cloudinary."""
     try:
-        cloudinary.uploader.destroy(public_id, resource_type="raw")
-        return True
+        response = cloudinary.uploader.destroy(public_id, resource_type="raw", type=delivery_type, invalidate=True)
+        return response.get("result") in {"ok", "not found"}
     except Exception:
         return False
