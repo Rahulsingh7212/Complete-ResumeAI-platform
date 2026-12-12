@@ -2,6 +2,7 @@
 
 "use client";
 
+import axios from "axios";
 import { useState } from "react";
 import { loginUser } from "@/api/auth";
 import { useRouter } from "next/navigation";
@@ -21,33 +22,17 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-  await loginUser(form);
-  toast.success("Welcome back!");
-  router.push("/dashboard");
-} catch (err: unknown) {
-  let msg = "Login failed";
-
-  if (
-    typeof err === "object" &&
-    err !== null &&
-    "response" in err
-  ) {
-    const errorObj = err as {
-      response?: {
-        data?: {
-          detail?: string;
-        };
-      };
-    };
-
-    msg = errorObj.response?.data?.detail || msg;
-  }
-
-  setError(msg);
-  toast.error(msg);
-} finally {
-  setLoading(false);
-}
+      await loginUser(form);
+      toast.success("Welcome back!");
+      router.push("/dashboard");
+    } catch (error) {
+      const detail = axios.isAxiosError(error) ? error.response?.data?.detail : undefined;
+      const message = typeof detail === "string" ? detail : "Login failed. Please check your details.";
+      setError(message);
+      toast.error(message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

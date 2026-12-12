@@ -1,13 +1,13 @@
 // src/app/layout.tsx
 import ErrorBoundary from "@/components/ErrorBoundary";
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import Navbar from "@/components/Navbar";
 import { Toaster } from "react-hot-toast";
 import Providers from "@/components/Providers";
 
-const inter = Inter({ subsets: ["latin"] });
+const geist = localFont({ src: "./fonts/GeistVF.woff", weight: "100 900" });
 
 export const metadata: Metadata = {
   title: "ResumeAI — AI-Powered Resume Analysis",
@@ -21,7 +21,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${inter.className} bg-gray-950 text-white min-h-screen`}>
+      <body className={`${geist.className} bg-gray-950 text-white min-h-screen`}>
         <Providers>
           <Navbar />
           <ErrorBoundary>

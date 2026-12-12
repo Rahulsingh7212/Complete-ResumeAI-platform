@@ -4,23 +4,25 @@
 import toast from "react-hot-toast";
 import { useState, useEffect } from "react";
 import { useAnalysisStream } from "@/hooks/useAnalysisStream";
-import { getUsage, getAnalysesForResume, getAnalysisDetail } from "@/api/analysis";
+import { getUsage, getAnalysesForResume } from "@/api/analysis";
 import { UsageInfo, AnalysisListItem, AnalysisDetail } from "@/types";
 import ScoreBadge from "./ScoreBadge";
 import SectionCards from "./SectionCards";
 
 interface AnalysisPanelProps {
   resumeId: string;
+  selectedPast: AnalysisDetail | null;
+  onSelect: (id: string | null) => void;
 }
 
-export default function AnalysisPanel({ resumeId }: AnalysisPanelProps) {
+export default function AnalysisPanel({ resumeId, selectedPast, onSelect }: AnalysisPanelProps) {
   const [showJD, setShowJD] = useState(false);
   const [jobDescription, setJobDescription] = useState("");
   const [usage, setUsage] = useState<UsageInfo | null>(null);
   const [pastAnalyses, setPastAnalyses] = useState<AnalysisListItem[]>([]);
-  const [selectedPast, setSelectedPast] = useState<AnalysisDetail | null>(null);
 
   const {
+    analysisId,
     isAnalyzing,
     streamedText,
     score,
@@ -32,7 +34,9 @@ export default function AnalysisPanel({ resumeId }: AnalysisPanelProps) {
     reset,
   } = useAnalysisStream();
 
-  // Add a useEffect inside AnalysisPanel:
+  useEffect(() => {
+    if (analysisId) onSelect(analysisId);
+  }, [analysisId, onSelect]);
   useEffect(() => {
     if (isComplete) {
       toast.success("Analysis complete!");
@@ -49,16 +53,9 @@ export default function AnalysisPanel({ resumeId }: AnalysisPanelProps) {
   }, [resumeId, isComplete]);
 
   const handleAnalyze = async () => {
-    setSelectedPast(null);
+    onSelect(null);
     toast.loading("Starting AI analysis...", { id: "analysis", duration: 2000 });
     await analyze(resumeId, showJD ? jobDescription : undefined);
-  };
-
-  const handleViewPast = async (analysisId: string) => {
-    try {
-      const detail = await getAnalysisDetail(analysisId);
-      setSelectedPast(detail);
-    } catch { }
   };
 
   // Determine what to display
@@ -80,7 +77,7 @@ export default function AnalysisPanel({ resumeId }: AnalysisPanelProps) {
               ? "bg-yellow-900/30 text-yellow-400"
               : "bg-red-900/30 text-red-400"
             }`}>
-            {usage.remaining}/{usage.limit} analyses remaining today
+            {usage.remaining}/{usage.limit} analyses remaining
           </span>
         )}
       </div>
@@ -153,7 +150,7 @@ export default function AnalysisPanel({ resumeId }: AnalysisPanelProps) {
           <button
             onClick={() => {
               reset();
-              setSelectedPast(null);
+              onSelect(null);
             }}
             className="px-4 py-3 rounded-lg text-sm bg-gray-800 hover:bg-gray-700"
           >
@@ -192,7 +189,7 @@ export default function AnalysisPanel({ resumeId }: AnalysisPanelProps) {
           <div className="bg-gray-900 border border-gray-800 rounded-xl p-6 flex flex-col items-center">
             <ScoreBadge score={displayScore} size="lg" />
             <p className="text-gray-400 text-sm mt-3">
-              {selectedPast ? "Previous Analysis" : "Resume Score"}
+              {selectedPast && selectedPast.id !== analysisId ? "Previous Analysis" : "Resume Score"}
             </p>
             {selectedPast?.job_description && (
               <span className="text-xs text-blue-400 mt-1">• Matched against JD</span>
@@ -208,7 +205,7 @@ export default function AnalysisPanel({ resumeId }: AnalysisPanelProps) {
           {/* Remaining count */}
           {remaining !== null && !selectedPast && (
             <p className="text-center text-gray-500 text-xs">
-              {remaining} analyses remaining today • Powered by Gemini 2.5 Flash
+              {remaining} analyses remaining • Powered by Gemini
             </p>
           )}
         </div>
@@ -222,7 +219,8 @@ export default function AnalysisPanel({ resumeId }: AnalysisPanelProps) {
             {pastAnalyses.map((analysis) => (
               <button
                 key={analysis.id}
-                onClick={() => handleViewPast(analysis.id)}
+                disabled={isAnalyzing}
+                onClick={() => onSelect(analysis.id)}
                 className={`w-full text-left bg-gray-900 border rounded-lg p-4 flex items-center justify-between hover:border-gray-600 transition-colors ${selectedPast?.id === analysis.id ? "border-blue-500" : "border-gray-800"
                   }`}
               >

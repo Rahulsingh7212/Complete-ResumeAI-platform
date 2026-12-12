@@ -7,33 +7,39 @@ import { getResumes, deleteResume } from "@/api/resume";
 import { ResumeListItem } from "@/types";
 import Link from "next/link";
 
-export default function ResumeList() {
+export default function ResumeList({ onDelete }: { onDelete: () => void }) {
   const [resumes, setResumes] = useState<ResumeListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const fetchResumes = async () => {
-    try {
-      setLoading(true);
-      const data = await getResumes();
-      setResumes(data.resumes);
-    } catch {
-      setError("Failed to load resumes");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const pageSize = 10;
 
   useEffect(() => {
-    fetchResumes();
-  }, []);
+    let active = true;
+    setLoading(true);
+    setError("");
+    getResumes(page, pageSize)
+      .then((data) => {
+        if (!active) return;
+        setTotal(data.total);
+        setResumes(data.resumes);
+        if (!data.resumes.length && page > 1) setPage(Math.max(1, Math.ceil(data.total / pageSize)));
+      })
+      .catch(() => { if (active) setError("Failed to load resumes"); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [page, revision]);
 
   const handleDelete = async (id: string) => {
     if (!confirm("Are you sure you want to delete this resume?")) return;
 
     try {
       await deleteResume(id);
-      setResumes((prev) => prev.filter((r) => r.id !== id));
+      onDelete();
+      setRevision((value) => value + 1);
     } catch {
       setError("Failed to delete resume");
     }
@@ -64,7 +70,7 @@ export default function ResumeList() {
   return (
     <div className="space-y-3">
       <h3 className="text-lg font-semibold text-gray-200 mb-4">
-        Your Resumes ({resumes.length})
+        Your Resumes ({total})
       </h3>
 
       {resumes.map((resume) => (
@@ -106,6 +112,13 @@ export default function ResumeList() {
           </div>
         </div>
       ))}
+      {total > pageSize && (
+        <div className="flex items-center justify-between text-sm">
+          <button disabled={page === 1} onClick={() => setPage(page - 1)} className="disabled:opacity-40">Previous</button>
+          <span>Page {page} of {Math.ceil(total / pageSize)}</span>
+          <button disabled={page * pageSize >= total} onClick={() => setPage(page + 1)} className="disabled:opacity-40">Next</button>
+        </div>
+      )}
     </div>
   );
 }

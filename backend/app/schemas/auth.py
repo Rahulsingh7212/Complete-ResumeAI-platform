@@ -1,6 +1,6 @@
 # app/schemas/auth.py
 
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from datetime import datetime
 from uuid import UUID
 
@@ -8,8 +8,8 @@ from uuid import UUID
 
 class RegisterRequest(BaseModel):
     email: EmailStr
-    password: str
-    full_name: str
+    password: str = Field(min_length=8)
+    full_name: str = Field(min_length=1)
 
 class LoginRequest(BaseModel):
     email: EmailStr

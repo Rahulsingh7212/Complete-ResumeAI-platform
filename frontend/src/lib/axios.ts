@@ -1,58 +1,68 @@
-// src/lib/axios.ts
-
 import axios from "axios";
 import Cookies from "js-cookie";
+import type { AuthResponse } from "@/types";
 
-const api = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000",
-  headers: {
-    "Content-Type": "application/json",
-  },
-});
+const baseURL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const api = axios.create({ baseURL });
 
-// Request interceptor — attach access token
+export function saveSession({ access_token, refresh_token }: AuthResponse) {
+  const options = { secure: location.protocol === "https:", sameSite: "lax" as const, path: "/" };
+  Cookies.set("access_token", access_token, options);
+  Cookies.set("refresh_token", refresh_token, options);
+}
+
+export function clearSession() {
+  Cookies.remove("access_token", { path: "/" });
+  Cookies.remove("refresh_token", { path: "/" });
+}
+
+async function refreshSession(failedAuthorization: string) {
+  const access = Cookies.get("access_token");
+  if (access && failedAuthorization !== `Bearer ${access}`) return;
+
+  const refresh = Cookies.get("refresh_token");
+  if (!refresh) {
+    clearSession();
+    location.assign("/login");
+    throw new Error("Please sign in again.");
+  }
+  try {
+    const { data } = await axios.post<AuthResponse>(`${baseURL}/auth/refresh`, { refresh_token: refresh });
+    if (Cookies.get("refresh_token") === refresh) saveSession(data);
+  } catch (error) {
+    if (Cookies.get("refresh_token") !== refresh && Cookies.get("access_token")) return;
+    if (axios.isAxiosError(error) && error.response?.status === 401) {
+      clearSession();
+      location.assign("/login");
+    }
+    throw error;
+  }
+}
+
+let pendingRefresh: Promise<void> | undefined;
 api.interceptors.request.use((config) => {
   const token = Cookies.get("access_token");
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  else delete config.headers.Authorization;
   return config;
 });
 
-// Response interceptor — handle 401 with refresh
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
-    const originalRequest = error.config;
+    const request = error.config;
+    if (error.response?.status !== 401 || !request || request._retry ||
+        ["/auth/login", "/auth/register"].includes(request.url)) throw error;
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
-      originalRequest._retry = true;
-
-      try {
-        const refreshToken = Cookies.get("refresh_token");
-        const response = await axios.post(
-          `${process.env.NEXT_PUBLIC_API_URL}/auth/refresh`,
-          { refresh_token: refreshToken }
-        );
-
-        const { access_token, refresh_token } = response.data;
-
-        Cookies.set("access_token", access_token, { secure: true, sameSite: "strict" });
-        Cookies.set("refresh_token", refresh_token, { secure: true, sameSite: "strict" });
-
-        originalRequest.headers.Authorization = `Bearer ${access_token}`;
-        return api(originalRequest);
-      } catch (refreshError) {
-        // Refresh failed — logout
-        Cookies.remove("access_token");
-        Cookies.remove("refresh_token");
-        window.location.href = "/login";
-        return Promise.reject(refreshError);
-      }
+    request._retry = true;
+    if (!pendingRefresh) {
+      const refresh = () => refreshSession(String(request.headers.Authorization || ""));
+      const work = navigator.locks ? navigator.locks.request("resumeai-session-refresh", refresh) : refresh();
+      pendingRefresh = Promise.resolve(work).finally(() => { pendingRefresh = undefined; });
     }
-
-    return Promise.reject(error);
-  }
+    await pendingRefresh;
+    return api(request);
+  },
 );
 
 export default api;

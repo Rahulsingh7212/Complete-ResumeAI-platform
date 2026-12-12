@@ -1,6 +1,5 @@
 # app/auth/dependencies.py
 
-from uuid import UUID
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from app.auth.jwt import decode_token
@@ -23,9 +22,7 @@ def get_current_user(
             detail="Invalid or expired access token",
         )
 
-    user = db.query(User).filter(
-    User.id == UUID(decoded["sub"])
-).first()
+    user = db.get(User, decoded["sub"])
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

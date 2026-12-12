@@ -1,7 +1,8 @@
 # app/utils/rate_limit.py
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException, status
+from sqlalchemy import case, or_, update
 from sqlalchemy.orm import Session
 from app.models.user import User
 
@@ -24,52 +25,39 @@ TIER_CONFIG = {
 
 
 def check_and_increment_rate_limit(user: User, db: Session) -> int:
-    """
-    Check if user has remaining AI calls. Increment count.
-    Returns remaining calls after this one.
-    Raises 429 if limit exceeded.
-    """
-    plan = user.plan or "free"
-    config = TIER_CONFIG[plan]
-    max_calls = config["max_calls"]
-    reset_window = config["reset_window_seconds"]
-
-    now = datetime.now(timezone.utc)
-    reset_at = user.ai_calls_reset_at
-
-    # Make reset_at timezone-aware if it isn't
-    if reset_at and reset_at.tzinfo is None:
-        reset_at = reset_at.replace(tzinfo=timezone.utc)
-
-    # Reset counter if window has passed
-    if not reset_at or (now - reset_at).total_seconds() > reset_window:
-        user.ai_calls_count = 0
-        user.ai_calls_reset_at = now
-
-    # Check limit
-    if user.ai_calls_count >= max_calls:
-        elapsed = (now - user.ai_calls_reset_at).total_seconds()
-        remaining_seconds = reset_window - elapsed
-
-        if remaining_seconds > 86400:
-            time_str = f"{int(remaining_seconds // 86400)} days"
-        elif remaining_seconds > 3600:
-            time_str = f"{int(remaining_seconds // 3600)}h {int((remaining_seconds % 3600) // 60)}m"
-        else:
-            time_str = f"{int(remaining_seconds // 60)} minutes"
-
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"{'Free' if plan == 'free' else 'Pro'} plan limit reached ({max_calls}/{'month' if plan == 'free' else 'day'}). Resets in {time_str}. Upgrade at /dashboard/analytics",
+    """Check the window and reserve one call in a single database update."""
+    while True:
+        plan = user.plan
+        config = TIER_CONFIG[plan]
+        now = datetime.now(timezone.utc)
+        cutoff = now - timedelta(seconds=config["reset_window_seconds"])
+        expired = or_(User.ai_calls_reset_at.is_(None), User.ai_calls_reset_at <= cutoff)
+        reservation = (
+            update(User)
+            .where(User.id == user.id, User.plan == plan,
+                   or_(expired, User.ai_calls_count < config["max_calls"]))
+            .values(ai_calls_count=case((expired, 1), else_=User.ai_calls_count + 1),
+                    ai_calls_reset_at=case((expired, now), else_=User.ai_calls_reset_at))
+            .returning(User.ai_calls_count)
+            .execution_options(synchronize_session=False)
         )
+        count = db.execute(reservation).scalar_one_or_none()
+        if count is not None:
+            db.commit()
+            return config["max_calls"] - count
+        db.rollback()
+        db.refresh(user)
+        if user.plan == plan:
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                                f"Plan limit reached ({config['label']}).")
 
-    # Increment
-    user.ai_calls_count += 1
-    db.commit()
-    db.refresh(user)
 
-    remaining = max_calls - user.ai_calls_count
-    return remaining
+def window_expired(start: datetime | None, plan: str, now: datetime) -> bool:
+    if start is None:
+        return True
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=timezone.utc)
+    return (now - start).total_seconds() >= TIER_CONFIG[plan]["reset_window_seconds"]
 
 
 def get_usage_info(user: User) -> dict:
@@ -77,25 +65,7 @@ def get_usage_info(user: User) -> dict:
     plan = user.plan or "free"
     config = TIER_CONFIG[plan]
     max_calls = config["max_calls"]
-    reset_window = config["reset_window_seconds"]
-
-    now = datetime.now(timezone.utc)
-    reset_at = user.ai_calls_reset_at
-
-    if reset_at and reset_at.tzinfo is None:
-        reset_at = reset_at.replace(tzinfo=timezone.utc)
-
-    # Reset if window passed
-    if not reset_at or (now - reset_at).total_seconds() > reset_window:
-        return {
-            "used": 0,
-            "limit": max_calls,
-            "remaining": max_calls,
-            "plan": plan,
-            "plan_label": config["label"],
-        }
-
-    used = user.ai_calls_count
+    used = 0 if window_expired(user.ai_calls_reset_at, plan, datetime.now(timezone.utc)) else user.ai_calls_count
     return {
         "used": used,
         "limit": max_calls,

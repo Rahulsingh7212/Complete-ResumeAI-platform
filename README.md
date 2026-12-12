@@ -2,10 +2,9 @@
 
 > An AI-powered SaaS platform that analyzes resumes, scores them, identifies skill gaps, and provides actionable improvement suggestions — powered by Google Gemini.
 
-![License](https://img.shields.io/badge/license-MIT-blue)
-![Next.js](https://img.shields.io/badge/Next.js-14-black)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.109-green)
-![Gemini](https://img.shields.io/badge/Gemini-1.5%20Flash-blue)
+![Next.js](https://img.shields.io/badge/Next.js-15-black)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.136-green)
+![Gemini](https://img.shields.io/badge/Gemini-3.5%20Flash%20Lite-blue)
 
 ---
 
@@ -20,24 +19,25 @@
 
 | Landing Page | Dashboard |
 |---|---|
-| *[![alt text](image.png)]* | *[![alt text](image-1.png)]* |
+| ![Landing page](image.png) | ![Dashboard](image-1.png) |
 
 | AI Analysis (Streaming) | Score Trend Chart |
 |---|---|
-| *[![alt text](image-2.png)]* | *[![alt text](image-3.png)]* |
+| ![AI analysis](image-2.png) | ![Score trend](image-3.png) |
 
 | Keyword Gap Analysis | PDF Export |
 |---|---|
-| *[![alt text](image-4.png)]* | *[![alt text](image-5.png)]* |
+| ![Keyword gaps](image-4.png) | ![PDF export](image-5.png) |
 
 ---
 
 ## 🏗 Architecture
 
+```text
 ┌─────────────────────────────────────────────┐
 │                CLIENT LAYER                 │
 ├─────────────────────────────────────────────┤
-│ Next.js 14 (App Router)                     │
+│ Next.js 15 (App Router)                     │
 │ React Dropzone • Recharts • jsPDF           │
 │ NextAuth.js • SSE Client                    │
 └─────────────────┬───────────────────────────┘
@@ -49,7 +49,7 @@
 │ JWT Authentication                          │
 │ Rate Limiting                               │
 │ PDF Extraction (pdfplumber)                 │
-│ Gemini 1.5 Flash Analysis                   │
+│ Gemini 3.5 Flash-Lite Analysis                   │
 │ Cloudinary Integration                      │
 └───────┬─────────────────┬───────────────────┘
         │                 │
@@ -69,7 +69,7 @@
 ├──────────────┤
 │ PDF Storage  │
 └──────────────┘
-
+```
 
 ---
 
@@ -77,13 +77,13 @@
 
 | Layer | Technology |
 |-------|-----------|
-| Frontend | Next.js 14, TypeScript, Tailwind CSS, React Dropzone |
+| Frontend | Next.js 15, TypeScript, Tailwind CSS, React Dropzone |
 | Charts | Recharts |
 | Auth | JWT + NextAuth.js (Google OAuth) |
 | Backend | FastAPI, Python 3.11 |
-| AI | Google Gemini 1.5 Flash (free tier) |
+| AI | Google Gemini 3.5 Flash-Lite |
 | Database | PostgreSQL (Supabase) + MongoDB Atlas |
-| Storage | Cloudinary (free tier) |
+| Storage | Cloudinary |
 | PDF Parse | pdfplumber |
 | PDF Export | jsPDF |
 | Deployment | Vercel (frontend) + Railway (backend) |
@@ -94,8 +94,9 @@
 
 ## 📂 Project Structure
 
-resume-analyzer/
-├── frontend/ # Next.js 14 App
+```text
+Complete-ResumeAI-platform/
+├── frontend/ # Next.js 15 App
 │ ├── src/
 │ │ ├── api/ # API client functions
 │ │ ├── app/ # App Router pages
@@ -128,6 +129,7 @@ resume-analyzer/
 │
 ├── docker-compose.yml # Local dev environment
 └── README.md
+```
 
 
 
@@ -145,61 +147,41 @@ resume-analyzer/
 - Google Gemini API key (free)
 - Google OAuth credentials (optional)
 
-### Option 1: Docker Compose (Recommended)
+### Docker Compose
 
 ```bash
-# Clone the repo
-git clone https://github.com/yourusername/resume-analyzer.git
-cd resume-analyzer
-
-# Create .env file (see .env.example)
+git clone https://github.com/Rahulsingh7212/Complete-ResumeAI-platform.git
+cd Complete-ResumeAI-platform
 cp .env.example .env
-# Fill in your API keys
+```
 
-# Start all services
-docker-compose up --build
+Fill in the Cloudinary and Gemini credentials. Generate two independent signing secrets with `openssl rand -hex 32`, one for `SECRET_KEY` and one for `NEXTAUTH_SECRET`. Run `docker compose up --build` and open http://localhost:3000.
 
-# Open http://localhost:3000
+### Run the services separately
 
-# 1. Start backend
+From the repository root, start the backend in one terminal.
+
+```bash
 cd backend
-python -m venv venv
-source venv/bin/activate
+python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env  # Fill in your values
-uvicorn app.main:app --reload --port 8000
+cp .env.example .env
+# Set the credentials in .env before starting the server.
+uvicorn app.main:app --reload
+```
 
-# 2. Start frontend
+Start the frontend in another terminal.
+
+```bash
 cd frontend
-npm install
-cp .env.example .env.local  # Fill in your values
+cp .env.example .env.local
+npm ci
 npm run dev
+```
 
-# Open http://localhost:3000
+The backend defaults to a local SQLite user database. Set `DATABASE_URL` for PostgreSQL and `MONGODB_URI` for resume and analysis storage. Set `GEMINI_MODEL` to select a different model available to your API key. For a hosted frontend, set `NEXT_PUBLIC_API_URL` before building and set the backend's `CORS_ORIGINS` to a JSON list of allowed frontend origins.
 
+For Google sign-in, set the same `GOOGLE_CLIENT_ID` on both services and `GOOGLE_CLIENT_SECRET` on the frontend. Register `<NEXTAUTH_URL>/api/auth/callback/google` as an authorized redirect URI. Email/password sign-in works independently. Changing either signing secret requires affected users to sign in again.
 
-🔑 Environment Variables
-Backend (backend/.env)
-env
-
-DATABASE_URL=postgresql://...
-MONGODB_URI=mongodb+srv://...
-MONGODB_DB=resume_ai
-SECRET_KEY=your-secret-key
-ALGORITHM=HS256
-ACCESS_TOKEN_EXPIRE_MINUTES=30
-REFRESH_TOKEN_EXPIRE_DAYS=7
-CLOUDINARY_CLOUD_NAME=xxx
-CLOUDINARY_API_KEY=xxx
-CLOUDINARY_API_SECRET=xxx
-CLOUDINARY_FOLDER=resume_ai
-GEMINI_API_KEY=AIza...
-AI_DAILY_LIMIT=10
-Frontend (frontend/.env.local)
-env
-
-NEXT_PUBLIC_API_URL=http://localhost:8000
-NEXTAUTH_SECRET=your-secret
-NEXTAUTH_URL=http://localhost:3000
-GOOGLE_CLIENT_ID=xxx
-GOOGLE_CLIENT_SECRET=xxx
+Run backend regression tests with `python -m unittest discover -s tests` from `backend/`. Run `npm run lint` and `npm run build` from `frontend/`.

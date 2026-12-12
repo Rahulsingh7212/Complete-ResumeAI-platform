@@ -4,10 +4,11 @@ import uuid
 import json
 import logging
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
-import google.generativeai as genai                      # CHANGED
+from google import genai
+from starlette.concurrency import run_in_threadpool
 from app.auth.dependencies import get_current_user
 from app.models.user import User
 from app.config.database import get_db
@@ -15,7 +16,6 @@ from app.config.mongodb import resumes_collection, analyses_collection
 from app.config.settings import settings
 from app.utils.prompts import build_analysis_prompt       # CHANGED import
 from app.utils.rate_limit import check_and_increment_rate_limit, get_usage_info
-from app.utils.analysis_parser import parse_score_from_text, parse_sections
 from app.utils.analysis_parser import parse_score_from_text, parse_sections, parse_keyword_gap
 from app.schemas.analysis import (
     AnalysisRequest,
@@ -38,17 +38,8 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/analysis", tags=["AI Analysis"])
 
-# ─────────────────────────────────────────────────────
-# CONFIGURE GEMINI (replaces OpenAI client)
-# ─────────────────────────────────────────────────────
-genai.configure(api_key=settings.GEMINI_API_KEY)
+GEMINI_MODEL = settings.GEMINI_MODEL
 
-GEMINI_MODEL = "gemini-2.5-flash"    # Free tier model
-
-
-# ─────────────────────────────────────────────────────
-# STREAMING GENERATOR (completely rewritten)
-# ─────────────────────────────────────────────────────
 
 async def generate_analysis_stream(
     resume_text: str,
@@ -57,47 +48,25 @@ async def generate_analysis_stream(
     resume_id: str,
     remaining: int,
 ):
-    """
-    Async generator that streams Gemini response as SSE events.
-    
-    KEY DIFFERENCES FROM OPENAI:
-    1. Uses genai.GenerativeModel instead of AsyncOpenAI
-    2. Uses generate_content_async(stream=True) instead of chat.completions.create
-    3. Iterates with async for over response chunks
-    4. Accesses text via chunk.text instead of chunk.choices[0].delta.content
-    5. Uses GenerationConfig instead of temperature/max_tokens params
-    """
-
     prompt = build_analysis_prompt(resume_text, job_description)
 
     try:
         # Send initial event
         yield f"data: {json.dumps({'type': 'start', 'message': 'Analysis started...'})}\n\n"
 
-        # ── CREATE GEMINI MODEL ──
-        model = genai.GenerativeModel(
-            model_name=GEMINI_MODEL,
-            generation_config=genai.types.GenerationConfig(
-                temperature=0.7,
-                max_output_tokens=2500,
-            ),
-        )
-
-        # ── START STREAMING ──
-        response = await model.generate_content_async(
-            prompt,
-            stream=True,
-        )
-
         full_text = ""
+        async with genai.Client(api_key=settings.GEMINI_API_KEY).aio as client:
+            response = await client.models.generate_content_stream(
+                model=GEMINI_MODEL, contents=prompt, config={"max_output_tokens": 4096}
+            )
+            async for chunk in response:
+                text = chunk.text
+                if text:
+                    full_text += text
+                    yield f"data: {json.dumps({'type': 'chunk', 'content': text})}\n\n"
 
-        # ── ITERATE OVER STREAM CHUNKS ──
-        async for chunk in response:
-            # Gemini chunks: access text directly via chunk.text
-            # Some chunks may have no text (safety filters, etc.)
-            if chunk.text:
-                full_text += chunk.text
-                yield f"data: {json.dumps({'type': 'chunk', 'content': chunk.text})}\n\n"
+        if not full_text.strip():
+            raise ValueError("Empty model response")
 
         # ── PARSE RESULTS ──
         score = parse_score_from_text(full_text)
@@ -108,7 +77,7 @@ async def generate_analysis_stream(
         analysis_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
 
-        analyses_collection.insert_one({
+        await run_in_threadpool(analyses_collection.insert_one, {
             "_id": analysis_id,
             "resume_id": resume_id,
             "user_id": user_id,
@@ -143,7 +112,7 @@ async def generate_analysis_stream(
         elif "SAFETY" in error_message or "blocked" in error_message.lower():
             error_message = "Content was blocked by safety filters. Try a different resume."
         else:
-            error_message = f"Analysis failed: {error_message}"
+            error_message = "Analysis failed. Please try again."
 
         yield f"data: {json.dumps({'type': 'error', 'message': error_message})}\n\n"
 
@@ -153,15 +122,12 @@ async def generate_analysis_stream(
 # ─────────────────────────────────────────────────────
 
 @router.post("/analyze/{resume_id}")
-async def analyze_resume(
+def analyze_resume(
     resume_id: str,
     payload: AnalysisRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    # Check rate limit
-    remaining = check_and_increment_rate_limit(current_user, db)
-
     # Get resume from MongoDB
     resume_doc = resumes_collection.find_one(
         {"_id": resume_id, "user_id": str(current_user.id)}
@@ -179,6 +145,7 @@ async def analyze_resume(
             detail="Resume text is not parseable. Please upload a text-based PDF.",
         )
 
+    remaining = check_and_increment_rate_limit(current_user, db)
     return StreamingResponse(
         generate_analysis_stream(
             resume_text=resume_doc["full_text"],
@@ -226,7 +193,7 @@ def list_analyses(
             resume_id=doc["resume_id"],
             score=doc.get("score"),
             has_jd=bool(doc.get("job_description")),
-            model_used=doc.get("model_used", GEMINI_MODEL),
+            model_used=doc.get("model_used", "unknown"),
             created_at=doc["created_at"],
         ))
 
@@ -241,8 +208,8 @@ def list_analyses(
 
 @router.get("/history", response_model=HistoryResponse)
 def get_history(
-    page: int = 1,
-    limit: int = 20,
+    page: int = Query(1, ge=1),
+    limit: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user),
 ):
     """
@@ -259,7 +226,7 @@ def get_history(
     analyses = []
     for doc in cursor:
         # Get resume filename
-        resume_doc = resumes_collection.find_one({"_id": doc["resume_id"]})
+        resume_doc = resumes_collection.find_one({"_id": doc["resume_id"], "user_id": str(current_user.id)}, {"filename": 1})
         filename = resume_doc["filename"] if resume_doc else "Unknown Resume"
 
         analyses.append(HistoryItem(
@@ -268,7 +235,7 @@ def get_history(
             resume_filename=filename,
             score=doc.get("score"),
             has_jd=bool(doc.get("job_description")),
-            model_used=doc.get("model_used", "gemini-1.5-flash"),
+            model_used=doc.get("model_used", "unknown"),
             created_at=doc["created_at"],
         ))
 
@@ -294,7 +261,7 @@ def get_trends(current_user: User = Depends(get_current_user)):
 
     trends = []
     for doc in cursor:
-        resume_doc = resumes_collection.find_one({"_id": doc["resume_id"]})
+        resume_doc = resumes_collection.find_one({"_id": doc["resume_id"], "user_id": str(current_user.id)}, {"filename": 1})
         filename = resume_doc["filename"] if resume_doc else "Resume"
 
         trends.append(TrendPoint(
@@ -367,7 +334,7 @@ def get_analysis(
         full_text=doc["full_text"],
         sections=doc.get("sections", {}),
         job_description=doc.get("job_description"),
-        model_used=doc.get("model_used", GEMINI_MODEL),
+        model_used=doc.get("model_used", "unknown"),
         created_at=doc["created_at"],
     )
 

@@ -78,62 +78,33 @@ def parse_keyword_gap(sections: dict) -> dict | None:
             match_percentage = min(int(match.group(1)), 100)
             break
 
-    # Try to extract keyword lists
-    # Look for bullet points or numbered lists after keywords like "present", "appear", "found"
-    lines = keyword_text.split("\n")
-
-    current_list = None
-
-    for line in lines:
-        line_lower = line.lower().strip()
-
-        # Detect which list we're in
-        if any(phrase in line_lower for phrase in [
-            "keyword.*appear", "keyword.*present", "keyword.*found",
-            "matching keyword", "present in", "found in",
-            "keywords that appear", "keywords present",
-            "✅", "matched keyword"
-        ]):
-            current_list = "matched"
-
-        elif any(phrase in line_lower for phrase in [
-            "keyword.*missing", "keyword.*absent", "keyword.*not",
-            "missing keyword", "absent from", "not found",
-            "keywords that are missing", "keywords missing",
-            "❌", "missing from"
-        ]):
-            current_list = "missing"
-
-        # Extract items from bullet points
-        bullet_match = re.match(r"\s*[-•*]\s*(.+)", line)
-        number_match = re.match(r"\s*\d+[.)]\s*(.+)", line)
-
-        item_match = bullet_match or number_match
-        if item_match:
-            item = item_match.group(1).strip()
-            # Clean up the item
-            item = re.sub(r"[*`]", "", item).strip()
-            if item and len(item) < 100:
-                if current_list == "matched":
-                    matched.append(item)
-                elif current_list == "missing":
-                    missing.append(item)
-
-    # If we couldn't parse structured lists, try a fallback:
-    # Extract comma-separated items from lines containing skill-like words
-    if not matched and not missing:
-        for line in lines:
-            line_stripped = line.strip()
-            # Look for lines with comma-separated skills
-            if "," in line_stripped and len(line_stripped) < 200:
-                items = [i.strip().strip("*`") for i in line_stripped.split(",")]
-                items = [i for i in items if i and len(i) < 50]
-
-                line_lower = line_stripped.lower()
-                if any(w in line_lower for w in ["missing", "absent", "not", "gap", "lack"]):
-                    missing.extend(items)
-                elif any(w in line_lower for w in ["present", "found", "match", "have", "include"]):
-                    matched.extend(items)
+    # Model output can contain either a bullet list or comma-separated keywords.
+    heading = re.compile(
+        r"^(?:jd\s+)?(?:keywords?\s+(?:that\s+(?:are\s+)?)?)?"
+        r"(?P<label>not found|not present|missing|absent|matched|matching|present|found|appear)"
+        r"\b[^:]*?(?::\s*(?P<items>.*)|$)", re.IGNORECASE
+    )
+    current = None
+    for line in keyword_text.splitlines():
+        clean = re.sub(r"^\s*(?:[-•*]\s+|\d+[.)]\s+)", "", line).strip()
+        clean = clean.replace("**", "").replace("`", "").lstrip("# ").strip()
+        if not clean:
+            continue
+        marker = clean[:1]
+        label = heading.match(clean.lstrip("✅❌ ").strip())
+        if label or marker in {"✅", "❌"}:
+            negative = label and label["label"].lower() in {"missing", "absent", "not present", "not found"}
+            current = missing if negative or marker == "❌" else matched
+            items = (label["items"] or "") if label else clean[1:].strip()
+        elif re.search(r"\b(?:percentage|recommendations?|alignment|match score)\b|\d+%", clean, re.I):
+            current = None
+            continue
+        elif current is not None and re.match(r"\s*(?:[-•*]\s+|\d+[.)]\s+)", line):
+            items = clean
+        else:
+            current = None
+            continue
+        current.extend(item.strip() for item in items.split(",") if 0 < len(item.strip()) < 100)
 
     # Deduplicate
     matched = list(dict.fromkeys(matched))[:20]
